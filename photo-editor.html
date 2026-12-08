@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Photo Editor</title>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: #121216; color: #f3f4f6; display: flex; flex-direction: column; min-height: 100vh; }
+    header { padding: 14px 24px; background: #1b1b22; border-bottom: 1px solid #2c2c38; display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-size: 1.1rem; margin: 0; }
+    .actions { display: flex; gap: 10px; }
+    button, .upload-btn {
+      background: #2b2b36; color: #fff; border: 1px solid #3f3f50; padding: 8px 14px;
+      border-radius: 8px; cursor: pointer; font-size: 0.9rem; transition: 0.15s;
+    }
+    button:hover, .upload-btn:hover { background: #3a3a49; }
+    button.primary { background: #4f46e5; border-color: #4f46e5; }
+    button.primary:hover { background: #4338ca; }
+    input[type="file"] { display: none; }
+    .workspace { display: flex; flex: 1; flex-wrap: wrap; }
+    .controls {
+      width: 300px; background: #18181f; padding: 20px; border-right: 1px solid #2c2c38;
+      display: flex; flex-direction: column; gap: 16px;
+    }
+    .slider-group { display: flex; flex-direction: column; gap: 6px; }
+    .slider-label { display: flex; justify-content: space-between; font-size: 0.85rem; color: #cbd5e1; }
+    input[type="range"] { width: 100%; accent-color: #6366f1; cursor: pointer; }
+    .presets { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .canvas-area {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      padding: 24px; background: #121216; min-height: 400px; overflow: auto;
+    }
+    canvas { max-width: 100%; max-height: 75vh; border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); background: #1e1e26; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Photo Editor</h1>
+    <div class="actions">
+      <label class="upload-btn">
+        Upload Photo
+        <input type="file" id="fileInput" accept="image/*" />
+      </label>
+      <button id="rotateBtn">Rotate 90°</button>
+      <button id="resetBtn">Reset</button>
+      <button class="primary" id="downloadBtn">Download</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside class="controls">
+      <div class="slider-group">
+        <div class="slider-label"><span>Brightness</span><span id="brightnessVal">100%</span></div>
+        <input type="range" id="brightness" min="0" max="200" value="100" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Contrast</span><span id="contrastVal">100%</span></div>
+        <input type="range" id="contrast" min="0" max="200" value="100" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Saturation</span><span id="saturateVal">100%</span></div>
+        <input type="range" id="saturate" min="0" max="200" value="100" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Blur</span><span id="blurVal">0px</span></div>
+        <input type="range" id="blur" min="0" max="20" value="0" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Grayscale</span><span id="grayscaleVal">0%</span></div>
+        <input type="range" id="grayscale" min="0" max="100" value="0" />
+      </div>
+      <div class="slider-group">
+        <div class="slider-label"><span>Sepia</span><span id="sepiaVal">0%</span></div>
+        <input type="range" id="sepia" min="0" max="100" value="0" />
+      </div>
+
+      <div class="slider-group">
+        <span class="slider-label">Quick Presets</span>
+        <div class="presets">
+          <button type="button" data-preset="vintage">Vintage</button>
+          <button type="button" data-preset="bw">B&amp;W</button>
+          <button type="button" data-preset="vivid">Vivid</button>
+          <button type="button" data-preset="soft">Soft Glow</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="canvas-area">
+      <canvas id="canvas" width="800" height="500"></canvas>
+    </main>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const fileInput = document.getElementById("fileInput");
+
+const controls = {
+  brightness: document.getElementById("brightness"),
+  contrast: document.getElementById("contrast"),
+  saturate: document.getElementById("saturate"),
+  blur: document.getElementById("blur"),
+  grayscale: document.getElementById("grayscale"),
+  sepia: document.getElementById("sepia"),
+};
+
+const valueLabels = {
+  brightness: document.getElementById("brightnessVal"),
+  contrast: document.getElementById("contrastVal"),
+  saturate: document.getElementById("saturateVal"),
+  blur: document.getElementById("blurVal"),
+  grayscale: document.getElementById("grayscaleVal"),
+  sepia: document.getElementById("sepiaVal"),
+};
+
+let img = new Image();
+let hasImage = false;
+let rotation = 0;
+
+function updateLabels() {
+  valueLabels.brightness.textContent = controls.brightness.value + "%";
+  valueLabels.contrast.textContent = controls.contrast.value + "%";
+  valueLabels.saturate.textContent = controls.saturate.value + "%";
+  valueLabels.blur.textContent = controls.blur.value + "px";
+  valueLabels.grayscale.textContent = controls.grayscale.value + "%";
+  valueLabels.sepia.textContent = controls.sepia.value + "%";
+}
+
+function drawPlaceholder() {
+  canvas.width = 800;
+  canvas.height = 500;
+
+  ctx.fillStyle = "#1e1e26";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "18px system-ui";
+  ctx.textAlign = "center";
+
+  ctx.fillText(
+    "Click 'Upload Photo' to start editing",
+    canvas.width / 2,
+    canvas.height / 2
+  );
+}
+
+function render() {
+  updateLabels();
+
+  if (!hasImage) {
+    drawPlaceholder();
+    return;
+  }
+
+  const width = img.naturalWidth;
+  const height = img.naturalHeight;
+
+  const swapped = rotation % 180 !== 0;
+
+  const newWidth = swapped ? height : width;
+  const newHeight = swapped ? width : height;
+
+  // Only resize when dimensions actually change
+  if (canvas.width !== newWidth || canvas.height !== newHeight) {
+    canvas.width = newWidth;
+    canvas.height = newHeight;
+  }
+
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  const filter = `
+    brightness(${controls.brightness.value}%)
+    contrast(${controls.contrast.value}%)
+    saturate(${controls.saturate.value}%)
+    blur(${controls.blur.value}px)
+    grayscale(${controls.grayscale.value}%)
+    sepia(${controls.sepia.value}%)
+  `;
+
+  ctx.save();
+
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+
+  ctx.rotate(rotation * Math.PI / 180);
+
+  ctx.filter = filter;
+
+  ctx.drawImage(
+    img,
+    -width / 2,
+    -height / 2,
+    width,
+    height
+  );
+
+  ctx.restore();
+}
+
+function resetControls() {
+  controls.brightness.value = 100;
+  controls.contrast.value = 100;
+  controls.saturate.value = 100;
+  controls.blur.value = 0;
+  controls.grayscale.value = 0;
+  controls.sepia.value = 0;
+
+  rotation = 0;
+
+  render();
+}
+
+fileInput.addEventListener("change", function(event) {
+  const file = event.target.files[0];
+
+  if (!file) return;
+
+  if (!file.type.startsWith("image/")) {
+    alert("Please select a valid image.");
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = function(event) {
+    const newImage = new Image();
+
+    newImage.onload = function() {
+      img = newImage;
+      hasImage = true;
+
+      resetControls();
+    };
+
+    newImage.onerror = function() {
+      alert("Unable to load this image.");
+    };
+
+    newImage.src = event.target.result;
+  };
+
+  reader.readAsDataURL(file);
+});
+
+Object.values(controls).forEach(function(input) {
+  input.addEventListener("input", render);
+});
+
+document.getElementById("rotateBtn").addEventListener("click", function() {
+  if (!hasImage) return;
+
+  rotation = (rotation + 90) % 360;
+
+  render();
+});
+
+document.getElementById("resetBtn").addEventListener("click", resetControls);
+
+document.querySelectorAll("[data-preset]").forEach(function(button) {
+  button.addEventListener("click", function() {
+    resetControls();
+
+    const preset = button.dataset.preset;
+
+    if (preset === "vintage") {
+      controls.sepia.value = 45;
+      controls.contrast.value = 110;
+      controls.brightness.value = 95;
+    }
+
+    if (preset === "bw") {
+      controls.grayscale.value = 100;
+      controls.contrast.value = 120;
+    }
+
+    if (preset === "vivid") {
+      controls.saturate.value = 150;
+      controls.contrast.value = 115;
+    }
+
+    if (preset === "soft") {
+      controls.brightness.value = 108;
+      controls.contrast.value = 90;
+      controls.blur.value = 1;
+    }
+
+    render();
+  });
+});
+
+document.getElementById("downloadBtn").addEventListener("click", function() {
+  if (!hasImage) {
+    alert("Please upload an image first.");
+    return;
+  }
+
+  const link = document.createElement("a");
+
+  link.download = "edited-photo.png";
+  link.href = canvas.toDataURL("image/png");
+
+  link.click();
+});
+
+drawPlaceholder();
+updateLabels();
+  </script>
+</body>
+</html>
